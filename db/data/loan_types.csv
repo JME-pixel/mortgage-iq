@@ -1,0 +1,3 @@
+loan_type_id,loan_name,term_years,num_payments,fred_series_id
+1,30 year fixed,30,360,MORTGAGE30US
+2,15 year fixed,15,180,MORTGAGE15US
