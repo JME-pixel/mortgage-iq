@@ -49,17 +49,27 @@ def _(duckdb, mo, pl):
 
 
 @app.cell
-def _(os, requests):
+def _(mo, os, requests):
     OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-    MODEL = "openai/gpt-4o-mini"
+    MODEL = "deepseek/deepseek-v4.1-flash-1017"  # the only model the class key allows
+
+
+    def load_env_file(path):
+        """On your computer, read OPENROUTER_API_KEY from .env. On Render it comes from the settings."""
+        if path.exists():
+            for line in path.read_text().splitlines():
+                if "=" in line and not line.strip().startswith("#"):
+                    key, value = line.split("=", 1)
+                    os.environ.setdefault(key.strip(), value.strip().strip('"'))
+
+
+    load_env_file(mo.notebook_dir() / ".env")
     API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 
 
-    def ask_model(messages, json_mode=False):
+    def ask_model(messages):
         """Send messages to the model through OpenRouter and return its reply text."""
         body = {"model": MODEL, "messages": messages, "temperature": 0}
-        if json_mode:
-            body["response_format"] = {"type": "json_object"}
         response = requests.post(
             OPENROUTER_URL,
             headers={"Authorization": f"Bearer {API_KEY}"},
@@ -89,11 +99,10 @@ def _(ask_model, cache, json):
             [
                 {"role": "system", "content": EXTRACT_PROMPT},
                 {"role": "user", "content": sentence},
-            ],
-            json_mode=True,
+            ]
         )
-        reply = reply.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
-        values = json.loads(reply)
+        # Keep only the JSON object, in case the model wraps it in other text
+        values = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
         home_price = values.get("home_price")
         down_payment = values.get("down_payment")
         return {
