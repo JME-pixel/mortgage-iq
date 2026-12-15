@@ -21,7 +21,7 @@ To go further, I plan to incorporate an interactive sensitivity analysis that de
 
 ## How to use it
 
-**Product:** ✏️ [paste your Render link here]
+**Product:** https://mortgage-iq-rlo0.onrender.com/
 **Walkthrough video:** ✏️ [add your WebEx link on Thursday]
 
 Type a sentence about the home you want, such as "a $450,000 house with 20% down," and click **Compare loans**. MortgageIQ shows this week's national average rates for 15 year and 30 year fixed mortgages, what each would cost you per month and in total interest, and a plain English summary of the tradeoff. Sliders below let you see what happens if rates move or you put more or less down. The first visit can take about a minute while the free server wakes up.
@@ -84,11 +84,11 @@ FROM payments
 ORDER BY term_years
 ```
 
-✏️ [In your own words, 3 to 5 sentences: What does `mortgage_rates` give the query, and what does `loan_types` give it? Why do you need both to compute a payment? What does the `latest` part do? What do the two `?` carry? Say that you checked it returns 2 rows, one per loan type.]
+✏️The `mortgage_rates` table provides the weekly interest rates from FRED for each loan type, while the `loan_types` table provides the loan duration and number of payments. The two tables are joined on `loan_type_id`, and both are needed to calculate the monthly mortgage payment accurately. The `latest` section ensures that the query uses the most recent available interest rates, while the two `?` placeholders pass in the rate change from the slider and the user's loan amount. I checked that the query returns exactly two rows, one for the 15 year loan and one for the 30 year loan.
 
 **The AI step** ([extract_loan_inputs](https://github.com/JME-pixel/mortgage-iq/blob/main/app.py#L96) and [explain_tradeoff](https://github.com/JME-pixel/mortgage-iq/blob/main/app.py#L275)):
 
-✏️ [In your own words: What goes to the model, and what comes back? How does the app use the price and down payment it returns? What does the second call do? Why does the product need this rather than two number boxes?]
+✏️ When a user enters something like "$400k house with 10% down," MortgageIQ sends that sentence to the AI model to identify the home price and down payment and return them in JSON format. The model converts percentages into dollar amounts, and the application calculates the loan amount and uses it as a parameter in the SQL query. If any required information is missing, the application displays a warning instead of guessing. The calculated results are then sent back to the AI model to explain the tradeoffs between mortgage options without recommending one. I chose to use AI instead of traditional input boxes because it allows users to communicate naturally while also helping them understand what the financial results mean.
 
 Inputs I tried whose answer I already knew:
 
@@ -102,10 +102,10 @@ The explanation said the monthly difference was $687, which matches $3,138 minus
 
 ## The verification question
 
-✏️ [Pick one piece of AI output you did not accept as is. What did it give you, what did you change, and how did you know? Point to the commit or the cell.]
+✏️ The AI originally generated code using the `openai/gpt-4o-mini` model, but I noticed that the API key provided through Canvas only supported one specific model. I corrected line 54 of `app.py` to use `deepseek/deepseek-v4.1-flash-1017`. To verify the change, I entered "$450,000 with 20% down," and the AI correctly returned a home price of $450,000 and a down payment of $90,000. The AI also successfully generated an explanation of the mortgage results, confirming that the change worked. See the change in this commit: https://github.com/JME-pixel/mortgage-iq/commit/5e2f68e
 
 ## Going further
 
 **Keeping the data up to date.** `db/load_rates.py` downloads both FRED series fresh each time it runs, and `db/build.py` rebuilds the database from the file it saves. Freddie Mac publishes a new rate every Thursday, so running the two scripts and pushing updates the product, and Render rebuilds the database on every deploy.
 
-**Sensitivity analysis.** Two sliders let the user change the rate by up to 2 points either way and change the down payment from 0% to 50%. The app reruns the same SQL join with the new values and shows how the monthly payment and total interest change against the original. ✏️ [One sentence on what you noticed when you tried it.]
+**Sensitivity analysis.** Two sliders let the user change the rate by up to 2 points either way and change the down payment from 0% to 50%. The app reruns the same SQL join with the new values and shows how the monthly payment and total interest change against the original. ✏️The sliders make it easier to adjust mortgage assumptions and compare monthly payments. When I increased the interest rate by 0.25 percentage points, I noticed that the monthly payments only increased by $62 and $77, but the 30-year loan accumulated nearly 2.5 times more additional interest than the 15-year loan.
