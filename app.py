@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="medium", sql_output="polars")
+app = marimo.App(width="medium", sql_output="polars", app_title="MortgageIQ")
 
 
 @app.cell
@@ -341,6 +341,108 @@ def _(cost_by_loan_type, costs, down_pct, home_price, mo, pl, rate_change):
             f"| \\${row['total_interest']:,.0f} | {row['total_interest'] - row['base_interest']:+,.0f} |"
         )
     mo.vstack([mo.md(f"Borrowing **\\${new_loan:,.0f}**"), mo.md("\n".join(lines))])
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md("""
+    ## Rate time machine: what would this loan have cost in another year?
+
+    Pick a year to see what the same loan would cost at that year's average rate.
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    machine_year = mo.ui.dropdown(
+        options=[str(year) for year in range(1971, 2027)], value="2021", label="Buy in"
+    )
+    machine_year
+    return (machine_year,)
+
+
+@app.cell
+def _(loan_amount, run_query):
+    # A second join: average rate for every year (mortgage_rates, real FRED data)
+    # with each loan's number of payments (loan_types), for the user's loan amount.
+    YEARLY_SQL = """
+    WITH yearly AS (
+        SELECT loan_type_id, YEAR(week_date) AS rate_year, AVG(rate_pct) AS avg_rate
+        FROM mortgage_rates
+        GROUP BY loan_type_id, YEAR(week_date)
+    )
+    SELECT
+        lt.loan_name,
+        lt.term_years,
+        y.rate_year,
+        y.avg_rate,
+        CAST(? AS DOUBLE) * (y.avg_rate / 1200)
+            / (1 - POWER(1 + y.avg_rate / 1200, -lt.num_payments)) AS monthly_payment
+    FROM yearly AS y
+    JOIN loan_types AS lt
+      ON lt.loan_type_id = y.loan_type_id
+    ORDER BY y.rate_year, lt.term_years
+    """
+    payment_by_year = run_query(YEARLY_SQL, [loan_amount])
+    return (payment_by_year,)
+
+
+@app.cell
+def _(alt, costs, loan_amount, machine_year, mo, payment_by_year, pl, run_query):
+    year = int(machine_year.value)
+    today_30 = costs.filter(pl.col("term_years") == 30).row(0, named=True)
+    then_30 = payment_by_year.filter(
+        (pl.col("term_years") == 30) & (pl.col("rate_year") == year)
+    ).row(0, named=True)
+
+    monthly_gap = then_30["monthly_payment"] - today_30["monthly_payment"]
+    lifetime_gap = monthly_gap * 360
+    direction = "less" if monthly_gap < 0 else "more"
+
+    share_higher = run_query(
+        "SELECT AVG(CASE WHEN rate_pct > ? THEN 1.0 ELSE 0.0 END) AS share "
+        "FROM mortgage_rates WHERE loan_type_id = 1",
+        [today_30["rate_pct"]],
+    )["share"][0]
+
+    story = (
+        f"In **{year}**, the average 30 year rate was **{then_30['avg_rate']:.2f}%**, so this "
+        f"\\${loan_amount:,.0f} loan would cost **\\${then_30['monthly_payment']:,.0f} a month**. "
+        f"That is **\\${abs(monthly_gap):,.0f} {direction}** than today's "
+        f"\\${today_30['monthly_payment']:,.0f}, or about **\\${abs(lifetime_gap):,.0f} {direction}** "
+        f"over 30 years. Since 1971, the 30 year rate has been higher than today's "
+        f"{today_30['rate_pct']:.2f}% in **{share_higher:.0%} of weeks**."
+    )
+
+    payment_line = (
+        alt.Chart(payment_by_year)
+        .mark_line(point=True)
+        .encode(
+            x=alt.X("rate_year:O", title=None, axis=alt.Axis(values=list(range(1975, 2027, 5)))),
+            y=alt.Y("monthly_payment:Q", title="Monthly payment", axis=alt.Axis(format="$,.0f")),
+            color=alt.Color("loan_name:N", title="Loan"),
+            tooltip=[
+                alt.Tooltip("rate_year:O", title="Year"),
+                alt.Tooltip("loan_name:N", title="Loan"),
+                alt.Tooltip("avg_rate:Q", title="Average rate", format=".2f"),
+                alt.Tooltip("monthly_payment:Q", title="Monthly payment", format="$,.0f"),
+            ],
+        )
+    )
+    year_marker = (
+        alt.Chart(pl.DataFrame({"rate_year": [year]}))
+        .mark_rule(color="gray", strokeDash=[4, 4])
+        .encode(x="rate_year:O")
+    )
+    mo.vstack(
+        [
+            mo.callout(mo.md(story), kind="info"),
+            (payment_line + year_marker).properties(width="container", height=280),
+            mo.md("_The 15 year series starts in 1991, so its line begins there._"),
+        ]
+    )
     return
 
 
